@@ -99,6 +99,12 @@ jobs:
           if ($shown -ne "v$env:VERSION") { throw "SubModule.xml says $shown, the csproj says $env:VERSION" }
 
           ..\tools\Test-ModuleDll.ps1 -Module $module
+          # Without it players who have MCM would lose their settings there, without a message.
+          if (Test-Path Mcm\Mcm.targets) {
+            foreach ($bin in 'Win64_Shipping_Client', 'Gaming.Desktop.x64_Shipping_Client') {
+              if (-not (Test-Path (Join-Path $module "bin\$bin\$id.MCM.dll"))) { throw "Missing: $id.MCM.dll in $bin" }
+            }
+          }
 
           # The build leaves out the loose image files (Assets, AssetSources, SpriteParts), so the finished pack must be there.
           $hasImages = (Test-Path _Module\Assets) -or (Test-Path _Module\GUI\*SpriteData.xml)
