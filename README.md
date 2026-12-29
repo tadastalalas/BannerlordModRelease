@@ -5,7 +5,7 @@ workflow, so a fix is made once.
 
 - Every push builds the mod and attaches the zip to the run.
 - A `Version` in the csproj that is higher than the one on Nexus is published: file, page version, changelog and description.
-  The commit gets the tag `v<version>`.
+  The commit gets the tag `v<version>`, and the Discord channel gets a message with the changelog and the link.
 - A push without a new version publishes no file. It only updates the description when that has changed.
 
 ## In a mod
@@ -24,6 +24,7 @@ jobs:
       contents: write
     secrets:
       NEXUSMODS_API_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
+      DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
 ```
 
 It needs one csproj in the main folder with `Version` (four numbers, the first three are the game version), `ModuleId` and

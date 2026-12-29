@@ -21,6 +21,9 @@ on:
     secrets:
       NEXUSMODS_API_KEY:
         required: true
+      DISCORD_WEBHOOK:
+        description: Channel that is told about a new version. Without it there is no message.
+        required: false
 
 # Never two at once, or both would upload the same version.
 concurrency:
@@ -140,6 +143,15 @@ jobs:
           PAGE_URL: ${{ steps.zip.outputs.url }}
           UPLOADED: ${{ steps.nexus.outputs.upload }}
         run: ..\tools\Update-NexusPage.ps1 -Step Page -Folder . -Version $env:VERSION -PageUrl $env:PAGE_URL -Uploaded:($env:UPLOADED -eq 'true')
+
+      # Also when only the changelog or the description failed: the file is out by then.
+      - name: Message on Discord
+        if: ${{ !cancelled() && steps.upload.outcome == 'success' }}
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          VERSION: ${{ steps.prepare.outputs.version }}
+          PAGE_URL: ${{ steps.zip.outputs.url }}
+        run: ..\tools\Send-DiscordRelease.ps1 -Version $env:VERSION -PageUrl $env:PAGE_URL -Folder .
 
   # Also when only the changelog or the description failed: the file is out by then.
   # A job of its own, so nothing that runs in the build may write to the repository of the mod.
