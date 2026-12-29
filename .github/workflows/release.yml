@@ -1,0 +1,158 @@
+# Shared by all mods: builds the mod and attaches the finished zip to the run.
+# When the version in the csproj is newer than the one on Nexus, it is published there: file, version, changelog and description.
+# The released commit then gets the tag v<version>.
+name: Build and release a mod
+
+on:
+  workflow_call:
+    inputs:
+      archive-old:
+        description: Archive the old version on Nexus. Off = it stays, for example as the last one for an older game version.
+        type: boolean
+        default: true
+      allow-lower-version:
+        description: Publish although the version on Nexus is higher. Only for a mod that changes its way of counting.
+        type: boolean
+        default: false
+      file-id:
+        description: File on Nexus that gets the new version. Only needed when the page has more than one active file.
+        type: string
+        default: ''
+    secrets:
+      NEXUSMODS_API_KEY:
+        required: true
+
+# Never two at once, or both would upload the same version.
+concurrency:
+  group: nexus-release
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.prepare.outputs.version }}
+      uploaded: ${{ steps.upload.outcome == 'success' }}
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: mod
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: mod
+
+      - uses: actions/checkout@v7
+        with:
+          repository: tadastalalas/BannerlordModRelease
+          path: tools
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+
+      # Mods count 1.5.7.0, 1.5.7.1, ...: the first three numbers are the game version.
+      # The build SDK reads the game version from a file one folder above the project, and copies the finished module into the game
+      # folder. Here an empty folder stands in for the game; the game's own files come from NuGet.
+      - name: Prepare
+        id: prepare
+        run: |
+          $projects = @(Get-ChildItem -Filter *.csproj)
+          if ($projects.Count -ne 1) { throw "Expected one csproj in the main folder, found $($projects.Count)" }
+          $version = "$(([xml](Get-Content $projects[0] -Raw)).Project.PropertyGroup.Version)".Trim()
+          if ($version -notmatch '^(\d+\.\d+\.\d+)\.\d+$') { throw "The version must have four numbers, like 1.5.7.0. It is '$version'" }
+          $gameVersion = $Matches[1]
+
+          Set-Content -Path ..\supported-game-versions.txt -Value "v$gameVersion" -NoNewline
+          $game = Join-Path $env:RUNNER_TEMP 'game'
+          New-Item -ItemType Directory -Path $game | Out-Null
+          "BANNERLORD_GAME_DIR=$game" >> $env:GITHUB_ENV
+          "project=$($projects[0].Name)", "version=$version", "game=$gameVersion" >> $env:GITHUB_OUTPUT
+
+      - name: Build
+        env:
+          PROJECT: ${{ steps.prepare.outputs.project }}
+        run: dotnet build $env:PROJECT -c Release
+
+      - name: Check and zip
+        id: zip
+        env:
+          PROJECT: ${{ steps.prepare.outputs.project }}
+          VERSION: ${{ steps.prepare.outputs.version }}
+        run: |
+          $id = (dotnet msbuild $env:PROJECT -getProperty:ModuleId).Trim()
+          $url = (dotnet msbuild $env:PROJECT -getProperty:ModuleUrl).Trim()
+          $module = Join-Path $env:BANNERLORD_GAME_DIR "Modules\$id"
+
+          foreach ($bin in 'Win64_Shipping_Client', 'Gaming.Desktop.x64_Shipping_Client') {
+            $dll = Join-Path $module "bin\$bin\$id.dll"
+            if (-not (Test-Path $dll)) { throw "Missing: $dll" }
+          }
+
+          [xml]$xml = Get-Content (Join-Path $module 'SubModule.xml') -Raw
+          $shown = $xml.Module.Version.value
+          if ($shown -ne "v$env:VERSION") { throw "SubModule.xml says $shown, the csproj says $env:VERSION" }
+
+          $zip = Join-Path $env:RUNNER_TEMP "$id-$env:VERSION.zip"
+          Compress-Archive -Path $module -DestinationPath $zip
+          "path=$zip", "name=$id", "url=$url" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.zip.outputs.path }}
+          archive: false
+          if-no-files-found: error
+
+      - name: Is it new on Nexus?
+        id: nexus
+        env:
+          NEXUSMODS_API_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
+          VERSION: ${{ steps.prepare.outputs.version }}
+          PAGE_URL: ${{ steps.zip.outputs.url }}
+          FILE_ID: ${{ inputs.file-id }}
+          ALLOW_LOWER: ${{ inputs.allow-lower-version }}
+        run: ..\tools\Update-NexusPage.ps1 -Step Check -Folder . -Version $env:VERSION -PageUrl $env:PAGE_URL -FileId $env:FILE_ID -AllowLower:($env:ALLOW_LOWER -eq 'true')
+
+      # v1.0.0-beta.11, fixed to its commit: it gets the key, so no newer code runs here unseen.
+      - name: Upload to Nexus
+        id: upload
+        if: steps.nexus.outputs.upload == 'true'
+        uses: Nexus-Mods/upload-action@98532f7670c27cbecc78fae03fa3e278147827e2
+        with:
+          api_key: ${{ secrets.NEXUSMODS_API_KEY }}
+          file_id: ${{ steps.nexus.outputs.file-id }}
+          filename: ${{ steps.zip.outputs.path }}
+          display_name: ${{ steps.zip.outputs.name }}
+          version: ${{ steps.prepare.outputs.version }}
+          # At most 255 characters.
+          description: |
+            Supported game versions: ${{ steps.prepare.outputs.game }}.
+            [url=https://discord.gg/NwS7yQgxvu][img]https://i.ibb.co/bjs1yXMr/D.png[/img][/url]
+          archive_existing_version: ${{ inputs.archive-old }}
+          update_mod_version: true
+
+      - name: Changelog and description on Nexus
+        env:
+          NEXUSMODS_API_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
+          VERSION: ${{ steps.prepare.outputs.version }}
+          PAGE_URL: ${{ steps.zip.outputs.url }}
+          UPLOADED: ${{ steps.nexus.outputs.upload }}
+        run: ..\tools\Update-NexusPage.ps1 -Step Page -Folder . -Version $env:VERSION -PageUrl $env:PAGE_URL -Uploaded:($env:UPLOADED -eq 'true')
+
+  # Also when only the changelog or the description failed: the file is out by then.
+  # A job of its own, so nothing that runs in the build may write to the repository of the mod.
+  tag:
+    needs: build
+    if: ${{ !cancelled() && needs.build.outputs.uploaded == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the released commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.build.outputs.version }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
