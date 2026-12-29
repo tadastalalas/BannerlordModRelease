@@ -103,6 +103,9 @@ jobs:
           if ($hasImages -and -not (Test-Path (Join-Path $module 'AssetPackages\*.tpac'))) {
             throw 'This mod has images of its own, but no _Module\AssetPackages\*.tpac in the repository'
           }
+          if ((Test-Path _Module\GUI\SpriteParts) -and -not (Test-Path (Join-Path $module 'GUI\*SpriteData.xml'))) {
+            throw 'This mod has sprites, but no _Module\GUI\*SpriteData.xml in the repository'
+          }
 
           $zip = Join-Path $env:RUNNER_TEMP "$id-$env:VERSION.zip"
           Compress-Archive -Path $module -DestinationPath $zip
