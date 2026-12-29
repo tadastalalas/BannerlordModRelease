@@ -118,6 +118,16 @@ jobs:
           ALLOW_LOWER: ${{ inputs.allow-lower-version }}
         run: ..\tools\Update-NexusPage.ps1 -Step Check -Folder . -Version $env:VERSION -PageUrl $env:PAGE_URL -FileId $env:FILE_ID -AllowLower:($env:ALLOW_LOWER -eq 'true')
 
+      # Before the file: the list on the mod page is a stored copy, and adding a changelog here does not refresh it (seen 2026-12-29,
+      # a change by hand on the website did). Maybe the new file does.
+      - name: Changelog on Nexus
+        if: steps.nexus.outputs.upload == 'true'
+        env:
+          NEXUSMODS_API_KEY: ${{ secrets.NEXUSMODS_API_KEY }}
+          VERSION: ${{ steps.prepare.outputs.version }}
+          PAGE_URL: ${{ steps.zip.outputs.url }}
+        run: ..\tools\Update-NexusPage.ps1 -Step Changelog -Folder . -Version $env:VERSION -PageUrl $env:PAGE_URL -Uploaded
+
       # v1.0.0-beta.11, fixed to its commit: it gets the key, so no newer code runs here unseen.
       - name: Upload to Nexus
         id: upload

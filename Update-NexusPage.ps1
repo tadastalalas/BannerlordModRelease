@@ -1,15 +1,16 @@
 # Keeps the Nexus page of the mod up to date. Used by .github\workflows\release.yml of this repository.
 #   -Step Check : is the version of the csproj newer than the one on Nexus, and is everything ready for it? Finds the file. Changes nothing.
+#   -Step Changelog : adds the changelog of that version when Nexus has none for it.
 #   -Step Page  : adds the changelog of that version and updates the description. Does only what is missing, so it can run again.
 # The key comes from the environment variable NEXUSMODS_API_KEY. -DryRun only says what would be sent and needs no key.
 param(
-    [Parameter(Mandatory)] [ValidateSet('Check', 'Page')] [string]$Step,
+    [Parameter(Mandatory)] [ValidateSet('Check', 'Changelog', 'Page')] [string]$Step,
     [Parameter(Mandatory)] [string]$Version,   # 1.5.7.3
     [Parameter(Mandatory)] [string]$PageUrl,   # ModuleUrl of the csproj
     [Parameter(Mandatory)] [string]$Folder,    # the repository of the mod
     [string]$FileId,                           # Check: only for a page with more than one active file
     [switch]$AllowLower,                       # Check: publish although the version on Nexus is higher
-    [switch]$Uploaded,                         # Page: this run has just uploaded the version
+    [switch]$Uploaded,                         # Changelog, Page: this run publishes the version
     [switch]$DryRun
 )
 
@@ -98,6 +99,8 @@ else {
         Write-Host 'Changelog: added.'
     }
 }
+
+if ($Step -eq 'Changelog') { return }
 
 $description = Get-Description
 if ((Get-Plain $description) -ceq (Get-Plain $mod.description)) { Write-Host 'Description: no change.' }
