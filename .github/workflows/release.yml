@@ -154,7 +154,7 @@ jobs:
           api_key: ${{ secrets.NEXUSMODS_API_KEY }}
           file_id: ${{ steps.nexus.outputs.file-id }}
           filename: ${{ steps.zip.outputs.path }}
-          display_name: ${{ steps.zip.outputs.name }}
+          display_name: ${{ steps.zip.outputs.name }} for ${{ steps.prepare.outputs.game }}
           version: ${{ steps.prepare.outputs.version }}
           # At most 255 characters.
           description: |

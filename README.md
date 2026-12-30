@@ -5,6 +5,7 @@ workflow, so a fix is made once.
 
 - Every push builds the mod and attaches the zip to the run.
 - A `Version` in the csproj that is higher than the one on Nexus is published: file, page version, changelog and description.
+  The file on Nexus is called `<ModuleId> for <game version>`, for example `ServeAsSoldier for 1.5.8`.
   The commit gets the tag `v<version>`, and the Discord channel gets a message with the changelog and the link.
 - The build stops when the DLL named in SubModule.xml needs the DLL of a mod that is only optional there (MCM, Harmony,
   UIExtenderEx, ButterLib): the game would stop at launch without that mod.
